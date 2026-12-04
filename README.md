@@ -232,6 +232,7 @@ setx CLAUDE_AUTOCOMPACT_PCT_OVERRIDE 85
 | `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION` | Claude Code | `200` | WebSearch calls allowed per session, counted across the main conversation **and every subagent**, so parallel research fan-outs draw on the same budget. Accepts a positive whole number — the cap can be raised but not turned off; `/clear` resets the count. Requires v2.1.212+ ([docs](https://code.claude.com/docs/en/tools-reference)) |
 | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | Claude Code | `120000` (2 min) | How long a main-conversation MCP tool call may run before it moves to a background task instead of blocking the session. Set `0` to disable auto-backgrounding. Calls from subagents are never backgrounded. Requires v2.1.212+ ([docs](https://code.claude.com/docs/en/mcp)) |
 | `CLAUDE_CODE_DISABLE_WEB_FETCH` | Claude Code | unset (enabled) | Set to `1` to turn off the WebFetch tool, for example where Claude must not reach arbitrary URLs. Requires v2.1.285+ |
+| `CLAUDE_CODE_WEBFETCH_SILENCE_MS` | Claude Code | `30000` | How long WebFetch waits on a page that sends nothing before giving up; `0` turns the limit off. Raise it for slow documentation sites. Requires v2.1.336+ |
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | Claude Code | unset | How full the context gets before auto-compaction, from `100000` to `1000000` tokens. Suffixed values such as `200k` need v2.1.304+ (earlier, `200k` silently set a 100K window). A subagent's `autoCompactWindow` can lower it for that agent ([docs](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window)) |
 | `CLAUDE_CODE_SUBAGENT_EFFORT` | Claude Code | unset | Effort level for subagents when nothing else sets one: an agent's `effort` frontmatter or an Agent call's `effort` take precedence, and `CLAUDE_CODE_EFFORT_LEVEL` overrides everything. Lower it to make delegated work cheaper. Requires v2.1.316+ |
 | `CLAUDE_CODE_DISABLE_FILE_MENTIONS` | Claude Code | unset | Set to `1` to stop expanding `@` mentions of files and directories: Claude gets the paths with a note to read them with its file tools. Ignored in project and local settings. Requires v2.1.299+ ([docs](https://code.claude.com/docs/en/env-vars)) |
@@ -335,6 +336,8 @@ This setup hooks into `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToo
 - `InstructionsLoaded` — when a `CLAUDE.md` or `.claude/rules/*.md` file is loaded into context
 - `PermissionRequest` / `PermissionDenied` — when a call needs a permission decision, or auto mode denies it
 - `PreModelSwitch` / `PostModelSwitch` — block, confirm or annotate a model switch, for example to warn before moving a long session to a model whose cache is cold
+- `PreSkillShellCommand` (v2.1.332+) — refuse a skill's or command's inline shell commands as it loads; the `PreToolUse` guards here don't see those, since they don't go through the Bash or PowerShell tool
+- `Interrupt` (v2.1.335+) — when a turn is interrupted, saying whether a person, another session or the system stopped it
 - `SessionEnd`, `PreCompact` / `PostCompact`, `Notification`, `ConfigChange`, `FileChanged`
 
 See the docs for the full list.
@@ -380,7 +383,7 @@ These rules are enforced at the system level — Claude cannot bypass them regar
 
 **Fallback model** — `.claude/settings.json` also sets `fallbackModel`, a chain of up to three models (e.g. `["claude-sonnet-5-5", "claude-haiku-5-5"]`) that Claude Code switches to when the primary model is overloaded or unavailable, keeping the session going. Edit or remove the array to match your plan's model access.
 
-**Default permission mode** — `permissions.defaultMode` is set explicitly to `"default"` (prompt on first use of each tool) so the behavior is visible and easy to change, rather than relying on the implicit default. Other values: `"plan"` (read-only, no modifications), `"acceptEdits"` (auto-accepts file edits), `"bypassPermissions"` (skips all prompts — isolated environments only), `"dontAsk"` (auto-denies unless pre-approved), `"auto"` (auto-approves with background safety checks).
+**Default permission mode** — `permissions.defaultMode` is set explicitly to `"default"` (prompt on first use of each tool). Since v2.1.326, terminal and VS Code sessions that set no mode start in `auto`, so this line is what keeps the template in Manual mode; remove it, or set `"auto"`, to get auto mode. Other values: `"plan"` (read-only, no modifications), `"acceptEdits"` (auto-accepts file edits), `"bypassPermissions"` (skips all prompts — isolated environments only), `"dontAsk"` (auto-denies unless pre-approved), `"auto"` (auto-approves with background safety checks).
 
 > The label and the value differ: in the `Shift+Tab` cycle this mode appears as **"Manual"**, not "default" — in the CLI, the VS Code and JetBrains extensions, and the desktop app. `"default"` is the canonical value in `settings.json`; `"manual"` is accepted as an alias on Claude Code v2.1.200+.
 
@@ -405,6 +408,8 @@ Three related settings are intentionally **not** set here, since they have no ne
 - `blockReadsOutsideWorkingDirectories` does the same for reads. In `auto` mode, Claude Code offers to turn it on the first time Claude reads outside the working directories ([docs](https://code.claude.com/docs/en/permissions)).
 
 They are left off because they cover Claude's file tools only — a `cp`, `mv` or `echo … >` run through Bash or PowerShell still writes anywhere, which only the [Bash sandbox](#bash-sandbox-opt-in-not-enabled-here) constrains — and because they refuse edits you may want when asked: your user settings in `~/.claude/`, a sibling repository, files Claude Code itself keeps outside the project. Turn them on per machine (`~/.claude/settings.json`) or per checkout (`.claude/settings.local.json`) if you run in `auto` or `bypassPermissions` mode, and add the directories you do want reachable to `additionalDirectories`.
+
+For unattended runs, `permissions.denyInsteadOfPrompting: true` (v2.1.319+) denies a tool call that would otherwise wait on a permission prompt, and the turn goes on without it. It is off here because the template is meant for interactive sessions, where the prompt is the point.
 
 > Full documentation: [code.claude.com/docs/en/settings](https://code.claude.com/docs/en/settings)
 
@@ -503,6 +508,8 @@ Key characteristics:
 - **Arguments**: skills accept `$ARGUMENTS` from the user (e.g., `/fix-issue 123`)
 - **Subagent execution**: skills with `context: fork` run in an isolated subagent
 - **Supporting files**: a skill directory can include templates, examples, and scripts alongside `SKILL.md`
+- **Built-in names win**: a project skill named like a skill bundled with Claude Code (`/claude-api`, for example) is not loaded, and a startup notice asks you to rename it
+- **Unattended runs**: `/loop` and scheduled tasks ask before running a skill that declares `allowed-tools` or hooks (v2.1.325+); add `Skill(<name>)` to `permissions.allow` to let it run without a prompt
 
 > Full documentation: [code.claude.com/docs/en/skills](https://code.claude.com/docs/en/skills)
 
@@ -599,7 +606,7 @@ The status line shows three rows:
 | Row | Content |
 |-----|---------|
 | **1** | Model name, current directory, git branch with staged/modified counts (color-coded) |
-| **2** | Context window progress bar (green/yellow/red), context %, session cost, elapsed time, prompt-cache hit ratio (green while the cache is warm, yellow once it has gone cold; hidden until first API response, requires Claude Code v2.1.251+) |
+| **2** | Context window progress bar (green/yellow/red), context % (measured against the auto-compact window, as `/context` does, since Claude Code v2.1.336 — 100% means compaction is due, not that the model's window is full), session cost, elapsed time, prompt-cache hit ratio (green while the cache is warm, yellow once it has gone cold; hidden until first API response, requires Claude Code v2.1.251+) |
 | **3** | Rate limit usage bars for 5-hour and 7-day windows (Pro/Max only, hidden until first API response) |
 
 The script is written in Python and works cross-platform: Windows, macOS, and Linux. Git operations are cached for 5 seconds to avoid lag on large repositories.
@@ -667,9 +674,9 @@ Most agents, skills and commands in `.claude/` are not original to this template
 
 | Source | License | What comes from it | Last synced |
 |--------|---------|--------------------|-------------|
-| [anthropics/skills][src-skills] | see each skill's `LICENSE.txt` | 9 skills: `doc-coauthoring`, `docx`, `frontend-design`, `mcp-builder`, `pdf`, `pptx`, `skill-creator`, `webapp-testing`, `xlsx` | `ca45fc4` (2026-10-28) |
+| [anthropics/skills][src-skills] | see each skill's `LICENSE.txt` | 9 skills: `doc-coauthoring`, `docx`, `frontend-design`, `mcp-builder`, `pdf`, `pptx`, `skill-creator`, `webapp-testing`, `xlsx` | `c82f95b` (2026-12-04) |
 | [anthropics/claude-plugins-official][src-official] | Apache-2.0 | 3 skills, 6 agents and 6 commands from the `claude-code-setup`, `claude-md-management`, `playground`, `feature-dev`, `pr-review-toolkit` and `commit-commands` plugins | skills: `8f814f4` (2026-10-15); agents and commands: checked against `a7ba5b9` (2026-10-30), local adaptations kept |
-| [ECC (Everything Claude Code)][src-ecc] by Affaan Mustafa | MIT | 10 skills, 7 agents and 3 commands | skills: `b92f181` (2026-10-12), plus `django-security` at `95e6e4e` (2026-10-14) and `fastapi-patterns` adapted from `c5378bf` (2026-10-14); agents and commands: initial import (2026-03-20) |
+| [ECC (Everything Claude Code)][src-ecc] by Affaan Mustafa | MIT | 10 skills, 7 agents and 3 commands | skills: `b92f181` (2026-10-12), checked against `4adeee6` (2026-11-20), with `database-migrations` re-synced at `4032747` (2026-11-16), `django-security` at `95e6e4e` (2026-10-14) and `fastapi-patterns` adapted from `c5378bf` (2026-10-14); agents and commands: initial import (2026-03-20) |
 
 Where a component exists in both upstreams, the Anthropic copy is the one vendored — except `code-reviewer`, which shares only its name with the Anthropic agents and comes from ECC. `/notebook-review` is the only component written for this template.
 

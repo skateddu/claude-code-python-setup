@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Skills**: re-synced `docx`, `pptx`, `xlsx` and `pdf` with anthropics/skills `c82f95b`. Upstream moved them to the Apache 2.0 license and fixed the shared Office scripts (zip unpacking, `zip -y`, `validate.py`, `soffice.py`); `pptx` gains `apply_theme.js` and `slide_text.py`, and `pdf` renames `forms.md`/`reference.md` to `FORMS.md`/`REFERENCE.md`. The other anthropics/skills skills had no upstream changes. There were no local edits to keep
+- **database-migrations skill**: re-synced with ECC `4032747`. Adding a column is no longer called lock-free (it takes an `ACCESS EXCLUSIVE` lock even without a rewrite), a NOT NULL column without a default on a populated table now fails instead of rewriting, and the rename recipe adds dual writes, draining of old writers, batched backfills and a parity check before the read cutover. Two self-checking SQL examples come with it. The Kysely section stays out, as before. No other ECC skill, agent or command changed upstream
+- **README**: the `PreSkillShellCommand` (v2.1.332) and `Interrupt` (v2.1.335) hook events; why `defaultMode: "default"` now matters (sessions with no mode start in auto mode since v2.1.326); `permissions.denyInsteadOfPrompting` (v2.1.319) for unattended runs; how built-in skill names win over project skills, and `Skill(<name>)` allow rules for `/loop` and scheduled tasks (v2.1.325); the status line's context % measured against the auto-compact window since v2.1.336; `CLAUDE_CODE_WEBFETCH_SILENCE_MS` (v2.1.336), also in `.env.example`
+
 ### Removed
 
 - **claude-api skill**: Claude Code now ships `claude-api` as a built-in skill and refuses to load a project skill of the same name, warning at startup (`Not loaded: a custom /claude-api`). The vendored copy was therefore never used, and it had already fallen behind upstream (no Claude Fable 5.2, no API version `2026-10-21`). The built-in skill updates with Claude Code, so nothing replaces it here. `test_permission_rules.py` checks a `docs/token-counting.md` in place of the skill's file
