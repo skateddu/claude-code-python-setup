@@ -124,7 +124,6 @@ claude-code-python-setup/
 │   ├── statusline.py          # Status line script (Python, cross-platform)
 │   └── skills/                # Reference docs and scripts
 │       ├── api-design/
-│       ├── claude-api/
 │       ├── claude-automation-recommender/
 │       ├── claude-md-improver/
 │       ├── database-migrations/
@@ -507,7 +506,9 @@ Key characteristics:
 
 > Full documentation: [code.claude.com/docs/en/skills](https://code.claude.com/docs/en/skills)
 
-None of the skills below were written for this template: each one is **vendored** from [anthropics/skills](https://github.com/anthropics/skills), [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) or [ECC](https://github.com/affaan-m/ECC), as the Source column shows — see [Credits](#credits). They are copies, so they don't update themselves — re-sync them from upstream periodically, especially `claude-api`, which pins the model IDs Claude will reach for.
+None of the skills below were written for this template: each one is **vendored** from [anthropics/skills](https://github.com/anthropics/skills), [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) or [ECC](https://github.com/affaan-m/ECC), as the Source column shows — see [Credits](#credits). They are copies, so they don't update themselves — re-sync them from upstream periodically.
+
+`claude-api` is not vendored: Claude Code ships it as a built-in skill (`/claude-api`) that updates with Claude Code, and it does not load a project skill of the same name.
 
 Upstream's other skills (`academy-guide`, `discernment-nudge`, `algorithmic-art`, `canvas-design`, `brand-guidelines`, `internal-comms`, `slack-gif-creator`, `theme-factory`, `web-artifacts-builder`) are deliberately not vendored: they fall outside Python development, and every installed skill's description costs context in every session.
 
@@ -516,7 +517,6 @@ Every skill here is loaded whether a project uses it or not. Run `/skill-doctor`
 | Skill | Description | Source |
 |-------|-------------|--------|
 | **api-design** | REST API design: resource naming, status codes, pagination, versioning | [ECC][src-ecc] |
-| **claude-api** | Claude API and Anthropic SDK reference: model IDs and pricing, streaming, tool use, prompt caching, token counting, Managed Agents and dynamic workflows, model migration, API version migration, cost optimization, evals, Python SDK 0.x → 1.x upgrade | [anthropics/skills][src-skills] |
 | **claude-automation-recommender** | Analyze codebases and recommend Claude Code automations (hooks, skills, MCP servers) | [claude-plugins-official][src-official] |
 | **claude-md-improver** | Audit and improve CLAUDE.md files: quality scoring, targeted updates | [claude-plugins-official][src-official] (adapted) |
 | **database-migrations** | Safe zero-downtime migrations, reversible patterns (SQLAlchemy, Django, golang-migrate) | [ECC][src-ecc] |
@@ -667,7 +667,7 @@ Most agents, skills and commands in `.claude/` are not original to this template
 
 | Source | License | What comes from it | Last synced |
 |--------|---------|--------------------|-------------|
-| [anthropics/skills][src-skills] | see each skill's `LICENSE.txt` | 10 skills: `claude-api`, `doc-coauthoring`, `docx`, `frontend-design`, `mcp-builder`, `pdf`, `pptx`, `skill-creator`, `webapp-testing`, `xlsx` | `ca45fc4` (2026-10-28) |
+| [anthropics/skills][src-skills] | see each skill's `LICENSE.txt` | 9 skills: `doc-coauthoring`, `docx`, `frontend-design`, `mcp-builder`, `pdf`, `pptx`, `skill-creator`, `webapp-testing`, `xlsx` | `ca45fc4` (2026-10-28) |
 | [anthropics/claude-plugins-official][src-official] | Apache-2.0 | 3 skills, 6 agents and 6 commands from the `claude-code-setup`, `claude-md-management`, `playground`, `feature-dev`, `pr-review-toolkit` and `commit-commands` plugins | skills: `8f814f4` (2026-10-15); agents and commands: checked against `a7ba5b9` (2026-10-30), local adaptations kept |
 | [ECC (Everything Claude Code)][src-ecc] by Affaan Mustafa | MIT | 10 skills, 7 agents and 3 commands | skills: `b92f181` (2026-10-12), plus `django-security` at `95e6e4e` (2026-10-14) and `fastapi-patterns` adapted from `c5378bf` (2026-10-14); agents and commands: initial import (2026-03-20) |
 

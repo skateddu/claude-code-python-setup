@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- **claude-api skill**: Claude Code now ships `claude-api` as a built-in skill and refuses to load a project skill of the same name, warning at startup (`Not loaded: a custom /claude-api`). The vendored copy was therefore never used, and it had already fallen behind upstream (no Claude Fable 5.2, no API version `2026-10-21`). The built-in skill updates with Claude Code, so nothing replaces it here. `test_permission_rules.py` checks a `docs/token-counting.md` in place of the skill's file
+
 ## [1.6.0] - 2026-11-01
 
 ### Added

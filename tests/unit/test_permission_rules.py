@@ -2,8 +2,8 @@
 
 A deny rule on reads also refuses writes, so a rule written as a word in the
 file name (`*token*`, `secret*`, `credentials*`) locked Claude out of ordinary
-modules such as `auth/tokens.py` or `secret_manager.py`, and of this
-template's own `token-counting.md`. The rules now name credential files by
+modules such as `auth/tokens.py` or `secret_manager.py`, and of docs such as
+`token-counting.md`. The rules now name credential files by
 their shape. Matching here follows the rules' two forms: `./**/<name glob>`
 against the file name at any depth, and an exact or `/**` path otherwise.
 """
@@ -50,7 +50,7 @@ SOURCE_AND_DOCS = [
     "config/secrets.example.toml",
     "src/app/credentials.py",
     "docs/credentials-setup.md",
-    ".claude/skills/claude-api/shared/token-counting.md",
+    "docs/token-counting.md",
 ]
 
 HOME_CREDENTIALS = [
