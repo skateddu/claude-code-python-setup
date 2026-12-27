@@ -228,7 +228,7 @@ setx CLAUDE_AUTOCOMPACT_PCT_OVERRIDE 85
 | `BASH_DEFAULT_TIMEOUT_MS` | Claude Code | `120000` (2 min) | Default timeout for Bash commands. Raise it if your test suite regularly runs longer than two minutes, otherwise `uv run pytest` gets killed mid-run |
 | `BASH_MAX_OUTPUT_LENGTH` | Claude Code | `30000` (max `150000`) | Characters of command output Claude reads back. Raise it when verbose `pytest -v` output gets truncated before the failure summary |
 | `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` | Claude Code | `3` | How many layers of subagents can nest below the main conversation. Set `1` to turn nesting off ([docs](https://code.claude.com/docs/en/sub-agents)) |
-| `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | Claude Code | `20` | How many subagents may run at once before `Agent` spawns start failing. Requires Claude Code v2.1.217+ ([docs](https://code.claude.com/docs/en/sub-agents)) |
+| `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | Claude Code | `64` (`32` with 4 GB of memory or less) | How many subagents may run at once before `Agent` spawns start failing. The default was `20` before v2.1.349, so a value copied from an older `.env.example` now lowers the limit. Requires Claude Code v2.1.217+ ([docs](https://code.claude.com/docs/en/sub-agents)) |
 | `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION` | Claude Code | `200` | WebSearch calls allowed per session, counted across the main conversation **and every subagent**, so parallel research fan-outs draw on the same budget. Accepts a positive whole number — the cap can be raised but not turned off; `/clear` resets the count. Requires v2.1.212+ ([docs](https://code.claude.com/docs/en/tools-reference)) |
 | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | Claude Code | `120000` (2 min) | How long a main-conversation MCP tool call may run before it moves to a background task instead of blocking the session. Set `0` to disable auto-backgrounding. Calls from subagents are never backgrounded. Requires v2.1.212+ ([docs](https://code.claude.com/docs/en/mcp)) |
 | `CLAUDE_CODE_DISABLE_WEB_FETCH` | Claude Code | unset (enabled) | Set to `1` to turn off the WebFetch tool, for example where Claude must not reach arbitrary URLs. Requires v2.1.285+ |
@@ -347,7 +347,7 @@ See the docs for the full list.
 | Hook | Event | Description |
 |------|-------|-------------|
 | **session-start** | `SessionStart` | Checks the uv environment (`.venv`, `uv.lock` freshness) and injects the status into the session context |
-| **guard-secrets** | `UserPromptSubmit` | Blocks a prompt that looks like it contains a hardcoded secret (API keys, tokens, private keys) |
+| **guard-secrets** | `UserPromptSubmit` | Blocks a prompt that looks like it contains a hardcoded secret (API keys, tokens, private keys). It checks the prompt text only: images and documents attached to the prompt (passed to hooks as `attachments` since v2.1.348) are not scanned |
 | **enforce-uv** | `PreToolUse` (Bash, PowerShell) | Auto-rewrites simple bare `python`/`pytest`/`ruff`/`mypy`/`bandit` calls to `uv run`, and Windows' `py` launcher to `uv run python`; blocks `pip`, `py -m pip`, `py -3.12`-style version selectors (pointing at `uv run --python`) and ambiguous cases with `uv add`/`uv sync` guidance |
 | **protect-main** | `PreToolUse` (Bash, PowerShell) | Blocks force pushes (`--force`, `-f`, `+refspec`), any push that writes to main/master (`origin main`, `HEAD:main`, `:main`, `--all`, or a bare `git push` while main is checked out), `git reset --hard`, and recursive deletes of a root, home or working directory (`rm -r -f /`, `rm -rf ~/*`, `Remove-Item -Recurse -Force C:\`) |
 | **auto-lint** | `PostToolUse` (Edit\|Write) | Runs `ruff check --fix` and `ruff format` on Python files inside the project after every edit, from the project root; files elsewhere (scratch files, other repositories) are left alone |
@@ -363,6 +363,8 @@ Pre-configured permission rules in `.claude/settings.json` control what Claude c
 |---------|-------------|
 | `uv sync *`, `uv add *`, `uv remove *` | Dependency management |
 | `uv run pytest *`, `uv run ruff *`, `uv run python *` | Test, lint, and run |
+
+Since v2.1.349, Claude's own `git status`, `git diff` and `git log` ask first outside auto mode. They are not pre-allowed here, since a repository's git config can make even read-only git run programs. If the prompts get in the way in a repository you trust, allow them in `.claude/settings.local.json`: `"Bash(git status *)"`, `"Bash(git diff *)"`, `"Bash(git log *)"`. `/commit` and `/commit-push-pr` list the read-only git commands they run in their `allowed-tools`, so they work without those rules.
 
 **Denied reads** — Claude is blocked from reading sensitive files:
 
@@ -381,7 +383,7 @@ These rules are enforced at the system level — Claude cannot bypass them regar
 
 > Full documentation: [code.claude.com/docs/en/settings#excluding-sensitive-files](https://code.claude.com/docs/en/settings#excluding-sensitive-files)
 
-**Fallback model** — `.claude/settings.json` also sets `fallbackModel`, a chain of up to three models (e.g. `["claude-sonnet-5-5", "claude-haiku-5-5"]`) that Claude Code switches to when the primary model is overloaded or unavailable, keeping the session going. Edit or remove the array to match your plan's model access.
+**Fallback model** — `.claude/settings.json` also sets `fallbackModel`, a chain of up to three models (here `["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"]`) that Claude Code switches to when the primary model is overloaded or unavailable, keeping the session going. Sonnet 5.6 is the current default Sonnet (v2.1.354); Sonnet 5.5 stays in the chain because Enterprise organizations get 5.6 only once an admin turns it on. Edit or remove the array to match your plan's model access.
 
 **Default permission mode** — `permissions.defaultMode` is set explicitly to `"default"` (prompt on first use of each tool). Since v2.1.326, terminal and VS Code sessions that set no mode start in `auto`, so this line is what keeps the template in Manual mode; remove it, or set `"auto"`, to get auto mode. Other values: `"plan"` (read-only, no modifications), `"acceptEdits"` (auto-accepts file edits), `"bypassPermissions"` (skips all prompts — isolated environments only), `"dontAsk"` (auto-denies unless pre-approved), `"auto"` (auto-approves with background safety checks).
 
@@ -421,7 +423,7 @@ In exchange for defining the boundary up front, Claude stops asking permission f
 
 **This template does not enable it**, deliberately. The sandbox runs on macOS, Linux, and WSL2, but **not on native Windows**, and this setup is meant to work unchanged on all three. Enabling it in a checked-in `.claude/settings.json` would degrade to a startup warning for every Windows contributor. Turn it on per-machine instead: run `/sandbox` to see the panel, install status, and mode.
 
-On macOS nothing needs installing (it uses Seatbelt). On Linux and WSL2 it needs `bubblewrap` (filesystem isolation) and `socat` (network relay).
+On macOS nothing needs installing (it uses Seatbelt). On Linux and WSL2 it needs `bubblewrap` (filesystem isolation) and `socat` (network relay). Since v2.1.346 the sandbox runs the system's `bwrap` and `socat` even when others come first on `PATH`; point `sandbox.bwrapPath` and `sandbox.socatPath` at a different build if you need one.
 
 A starting point for a uv-based Python project — add to your **user** settings (`~/.claude/settings.json`) so it follows you across projects without affecting Windows contributors:
 
@@ -487,7 +489,7 @@ Key characteristics:
 | **planner** | Task decomposition and implementation planning | [ECC][src-ecc] |
 | **pr-test-analyzer** | Test coverage quality: behavioral gaps, critical paths, edge cases | [claude-plugins-official][src-official] |
 | **refactor-cleaner** | Dead code detection, refactoring (vulture, ruff) | [ECC][src-ecc] (adapted) |
-| **security-reviewer** | Security audit (bandit, safety, pip-audit, OWASP Top 10) | [ECC][src-ecc] (adapted) |
+| **security-reviewer** | Security audit (bandit, pip-audit, ruff's `S` rules, OWASP Top 10 2025) | [ECC][src-ecc] (adapted) |
 | **silent-failure-hunter** | Error handling audit: silent failures, catch blocks, fallback behavior | [claude-plugins-official][src-official] (adapted) |
 | **tdd-guide** | Test-driven development with pytest | [ECC][src-ecc] (adapted) |
 | **type-design-analyzer** | Type design quality: encapsulation, invariants, enforcement ratings | [claude-plugins-official][src-official] |
@@ -674,9 +676,9 @@ Most agents, skills and commands in `.claude/` are not original to this template
 
 | Source | License | What comes from it | Last synced |
 |--------|---------|--------------------|-------------|
-| [anthropics/skills][src-skills] | see each skill's `LICENSE.txt` | 9 skills: `doc-coauthoring`, `docx`, `frontend-design`, `mcp-builder`, `pdf`, `pptx`, `skill-creator`, `webapp-testing`, `xlsx` | `c82f95b` (2026-12-04) |
-| [anthropics/claude-plugins-official][src-official] | Apache-2.0 | 3 skills, 6 agents and 6 commands from the `claude-code-setup`, `claude-md-management`, `playground`, `feature-dev`, `pr-review-toolkit` and `commit-commands` plugins | skills: `8f814f4` (2026-10-15); agents and commands: checked against `a7ba5b9` (2026-10-30), local adaptations kept |
-| [ECC (Everything Claude Code)][src-ecc] by Affaan Mustafa | MIT | 10 skills, 7 agents and 3 commands | skills: `b92f181` (2026-10-12), checked against `4adeee6` (2026-11-20), with `database-migrations` re-synced at `4032747` (2026-11-16), `django-security` at `95e6e4e` (2026-10-14) and `fastapi-patterns` adapted from `c5378bf` (2026-10-14); agents and commands: initial import (2026-03-20) |
+| [anthropics/skills][src-skills] | see each skill's `LICENSE.txt` | 9 skills: `doc-coauthoring`, `docx`, `frontend-design`, `mcp-builder`, `pdf`, `pptx`, `skill-creator`, `webapp-testing`, `xlsx` | `c82f95b` (2026-12-04), checked against `719bc4d` (2026-12-22) |
+| [anthropics/claude-plugins-official][src-official] | Apache-2.0 | 3 skills, 6 agents and 6 commands from the `claude-code-setup`, `claude-md-management`, `playground`, `feature-dev`, `pr-review-toolkit` and `commit-commands` plugins | skills: `8f814f4` (2026-10-15); agents and commands: checked against `c9308d8` (2026-12-18), local adaptations kept (`/commit` and `/commit-push-pr` also allow the read-only git commands they run) |
+| [ECC (Everything Claude Code)][src-ecc] by Affaan Mustafa | MIT | 10 skills, 7 agents and 3 commands | skills: `b92f181` (2026-10-12), checked against `88e768f` (2026-12-23), with `database-migrations` re-synced at `4032747` (2026-11-16), `django-security` at `95e6e4e` (2026-10-14) and `fastapi-patterns` adapted from `c5378bf` (2026-10-14); agents and commands: initial import (2026-03-20), with the security fixes from `6a2f061`–`caab9a2` (2026-12-14) ported to `code-reviewer` and `security-reviewer` |
 
 Where a component exists in both upstreams, the Anthropic copy is the one vendored — except `code-reviewer`, which shares only its name with the Anthropic agents and comes from ECC. `/notebook-review` is the only component written for this template.
 

@@ -39,7 +39,7 @@ When invoked:
 
 Delegate deep security analysis to the `security-reviewer` agent. Flag only obvious issues here:
 
-- Hardcoded credentials or secrets in source
+- Hardcoded credentials or secrets in source (report file:line and kind; never reproduce the value)
 - `eval()`/`exec()`/`pickle.loads()` on untrusted input
 - `subprocess.run(shell=True)` with user input
 - Refer to `.claude/rules/security.md` for the full security policy
